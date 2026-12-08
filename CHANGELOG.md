@@ -42,6 +42,9 @@ registry as `io.github.DV1-321/scalpstream-mcp` and as the
   with a key paid, as the seller's. A redirect within the same host is still
   followed, unless it goes from https to http; any other redirect is reported
   as the answer, as it already was on the paid request.
+- A quoted amount of zero or less is refused before it is reserved. It used to
+  be refused only at signing, after a negative amount had lowered the held
+  total for the length of the call; a quote of zero was signed and presented.
 
 ### Changed
 

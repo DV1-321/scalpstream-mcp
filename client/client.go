@@ -424,6 +424,13 @@ func (c *Client) FetchResponse(ctx context.Context, url string) (Response, error
 	if !ok {
 		return refused, fmt.Errorf("x402client: %s: unparseable amount %q", url, quote.AmountAtomic)
 	}
+	// Refused here, before the amount touches the held total. A negative one
+	// passed the cap, and reserving it LOWERED what was held, making room in
+	// the budget for other calls until signing refused it; zero was signed and
+	// presented as a payment of nothing.
+	if amount.Sign() <= 0 {
+		return refused, fmt.Errorf("x402client: %s: the seller quoted %q, which is not a positive amount; nothing was signed", url, quote.AmountAtomic)
+	}
 	// Both limits are checked BEFORE signing, so a refusal costs nothing.
 	if amount.Cmp(c.maxPrice()) > 0 {
 		return refused, &ErrPaymentRequired{Resource: url, Quote: quote,
