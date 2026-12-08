@@ -37,6 +37,11 @@ registry as `io.github.DV1-321/scalpstream-mcp` and as the
   must be https, or http on this machine, as `_ENGINE_URL` already had to be.
   A tool refuses to call any other origin, before any request, and the server
   warns at start. An http override to another machine stops working.
+- An unpaid request is no longer followed to another host. It carries the query
+  and the attestation, and a 402 from the far end of a redirect was quoted, and
+  with a key paid, as the seller's. A redirect within the same host is still
+  followed, unless it goes from https to http; any other redirect is reported
+  as the answer, as it already was on the paid request.
 
 ### Changed
 

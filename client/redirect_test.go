@@ -104,15 +104,20 @@ func TestASignedPaymentIsNotCarriedToARedirectTarget(t *testing.T) {
 	}
 }
 
-// The unpaid request is as it was: it follows a redirect, and the caller's own
-// http.Client is not changed by a paid call.
+// The unpaid request still follows a redirect within its own host (to another
+// host it does not: unpaid_redirect_test.go), and the caller's own http.Client
+// is not changed by either request.
 func TestOnlyThePaidRequestStopsAtARedirect(t *testing.T) {
 	final := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"free":true}`))
 	}))
 	t.Cleanup(final.Close)
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, final.URL+"/", http.StatusFound)
+		if r.URL.Path == "/moved" {
+			_, _ = w.Write([]byte(`{"free":true}`))
+			return
+		}
+		http.Redirect(w, r, "/moved", http.StatusFound)
 	}))
 	t.Cleanup(front.Close)
 

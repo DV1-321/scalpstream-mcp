@@ -32,6 +32,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	neturl "net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -704,6 +705,27 @@ func (c *Client) do(ctx context.Context, url, payment string) (rawResponse, erro
 		noFollow := *hc
 		noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		hc = &noFollow
+	} else {
+		// An unpaid request follows a redirect only within the host it was sent
+		// to. It carries the query (the caller's arguments) and the attestation,
+		// and whatever answers it is believed: a 402 from the far end of a
+		// redirect would be quoted, and paid, as the seller's. A redirect to
+		// another host is the answer, as on the paid request.
+		sameHost := *hc
+		inner := hc.CheckRedirect
+		sameHost.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if !sameOrigin(via[0].URL, req.URL) {
+				return http.ErrUseLastResponse
+			}
+			if inner != nil {
+				return inner(req, via)
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		}
+		hc = &sameHost
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
@@ -721,6 +743,16 @@ func (c *Client) do(ctx context.Context, url, payment string) (rawResponse, erro
 		body = body[:maxBody]
 	}
 	return rawResponse{status: resp.StatusCode, body: body, header: resp.Header, truncated: truncated}, nil
+}
+
+// sameOrigin reports whether a redirect from the URL first requested stays on
+// its host: the same host and port, and the same scheme or an upgrade to https.
+// https to http on one host is a downgrade and does not count.
+func sameOrigin(first, next *neturl.URL) bool {
+	if !strings.EqualFold(first.Host, next.Host) {
+		return false
+	}
+	return next.Scheme == first.Scheme || next.Scheme == "https"
 }
 
 // decodeChallenge reads the challenge from the PAYMENT-REQUIRED header, falling
