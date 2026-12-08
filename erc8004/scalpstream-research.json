@@ -4,8 +4,7 @@
   "description": "ScalpStream Research has been withdrawn and is no longer offered on any channel. Other ScalpStream data services: FuelScout, BorderScout and RecallScout.",
   "image": "https://feed.scalpstream.com/icon.png",
   "services": [
-    { "name": "web", "endpoint": "https://scalpstream.com/" },
-    { "name": "email", "endpoint": "dfergin@wgu.edu" }
+    { "name": "web", "endpoint": "https://scalpstream.com/" }
   ],
   "x402Support": false,
   "active": false,

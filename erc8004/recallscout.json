@@ -6,8 +6,7 @@
   "services": [
     { "name": "web", "endpoint": "https://recallscout.scalpstream.com/" },
     { "name": "A2A", "endpoint": "https://recallscout.scalpstream.com/.well-known/agent-card.json", "version": "0.3.0" },
-    { "name": "x402", "endpoint": "https://recallscout.scalpstream.com/.well-known/x402" },
-    { "name": "email", "endpoint": "dfergin@wgu.edu" }
+    { "name": "x402", "endpoint": "https://recallscout.scalpstream.com/.well-known/x402" }
   ],
   "x402Support": true,
   "active": true,
