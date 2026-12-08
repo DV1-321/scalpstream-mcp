@@ -45,6 +45,10 @@ registry as `io.github.DV1-321/scalpstream-mcp` and as the
 - A quoted amount of zero or less is refused before it is reserved. It used to
   be refused only at signing, after a negative amount had lowered the held
   total for the length of the call; a quote of zero was signed and presented.
+- The two requests of a paid call fit inside the call's 170 s limit: 25 s for
+  the unpaid request (and for a free preview) and 140 s for the paid one. Each
+  had 150 s, so a slow first request left a paid one that the call's limit cut
+  off after settlement.
 
 ### Changed
 

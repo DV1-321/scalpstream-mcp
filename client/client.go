@@ -231,11 +231,27 @@ var (
 	DefaultBudget   = big.NewInt(2_000_000) // $2.00 USDC
 )
 
-func (c *Client) httpClient() *http.Client {
+// Timeouts of the default transport, one per kind of request. A fetch that pays
+// is two requests, the unpaid one that gets the 402 and the paid retry, and a
+// caller bounds the pair with one deadline (the MCP server's is 170 s). Both
+// used to get 150 s, so the pair could need 300 s: an unpaid request that took
+// its time left a paid one that the caller's deadline cut off mid-handler,
+// after settlement. Together they now fit inside that deadline, and the long
+// one is the paid request, where giving up early is what loses money. The
+// unpaid request only fetches a 402, a free resource or a preview.
+const (
+	UnpaidFetchTimeout = 25 * time.Second
+	PaidFetchTimeout   = 140 * time.Second
+)
+
+func (c *Client) httpClient(paid bool) *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
 	}
-	return &http.Client{Timeout: 150 * time.Second}
+	if paid {
+		return &http.Client{Timeout: PaidFetchTimeout}
+	}
+	return &http.Client{Timeout: UnpaidFetchTimeout}
 }
 
 func (c *Client) maxPrice() *big.Int {
@@ -697,7 +713,7 @@ func (c *Client) do(ctx context.Context, url, payment string) (rawResponse, erro
 		req.Header.Set("User-Agent", c.UserAgent)
 	}
 	var presented atomic.Bool
-	hc := c.httpClient()
+	hc := c.httpClient(payment != "")
 	if payment != "" {
 		req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
 			GotConn: func(httptrace.GotConnInfo) { presented.Store(true) },

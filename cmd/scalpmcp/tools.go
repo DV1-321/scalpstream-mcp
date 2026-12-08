@@ -189,6 +189,12 @@ func (ts *toolset) howTo() string {
 // callTimeout bounds a single tool call, including its paid fetch. It is
 // generous because abandoning a PAID request loses the money — settlement runs
 // before the seller's handler does — so giving up early is the expensive choice.
+//
+// A call is up to two fetches, the unpaid request and the paid retry (or the
+// free preview), and their timeouts must fit inside this one together:
+// client.UnpaidFetchTimeout + client.PaidFetchTimeout. When each was 150 s,
+// this deadline could cut a paid request off after settlement.
+// TestTheTwoFetchesOfACallFitInsideItsTimeout holds them to it.
 const callTimeout = 170 * time.Second
 
 // call runs a tool by name. Argument errors are returned rather than panicking on
