@@ -179,6 +179,15 @@ type Client struct {
 	// spending off, as for MaxPriceAtomic.
 	Budget *big.Int
 
+	// AllowedPayees optionally pins who may be paid. Nil means no pin: the
+	// client signs to whatever payTo the chosen option names, as it always has,
+	// trusting the origin that answered. Not nil means a payment is signed only
+	// to one of these addresses (compared as hex, case ignored) and any other
+	// payee is refused unsigned; an empty, non-nil list therefore refuses every
+	// payee. It is for a user who knows the sellers' addresses and does not
+	// want a hijacked or spoofed origin to be able to redirect a payment.
+	AllowedPayees []string
+
 	// Attestation is sent as X-Compliance-Attestation; some feeds gate on it.
 	Attestation string
 
@@ -240,6 +249,19 @@ func (c *Client) budget() *big.Int {
 		return c.Budget
 	}
 	return DefaultBudget
+}
+
+// payeeAllowed reports whether payTo may be paid under AllowedPayees.
+func (c *Client) payeeAllowed(payTo string) bool {
+	if c.AllowedPayees == nil {
+		return true
+	}
+	for _, a := range c.AllowedPayees {
+		if strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(payTo)) {
+			return true
+		}
+	}
+	return false
 }
 
 // CanPay reports whether this client is configured to spend: it holds a key and
@@ -389,6 +411,12 @@ func (c *Client) FetchResponse(ctx context.Context, url string) (Response, error
 	if c.Signer == nil {
 		return refused, &ErrPaymentRequired{Resource: url, Quote: quote,
 			Reason: "no spending key configured (set EVM_BASE_PRIVATE_KEY in the MCP server's environment to enable paid calls)"}
+	}
+	if !c.payeeAllowed(opt.PayTo) {
+		return refused, &ErrPaymentRequired{Resource: url, Quote: quote,
+			Reason: "the seller asked to be paid at " + quote.PayTo + ", which is not one of the addresses this client is pinned to " +
+				"(SCALPMCP_ALLOWED_PAYEES in the MCP server's environment), so nothing was signed. " +
+				"Only the user can change the pin; a payee that changed without notice is a reason to stop, not to add it"}
 	}
 
 	amount, ok := new(big.Int).SetString(opt.Amount, 10)

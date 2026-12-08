@@ -153,16 +153,36 @@ func engineStatusTool(e endpoints, token func() string, httpc *http.Client, user
 // and not the data tools beside it. Error text names the variable, never the
 // token.
 func engineOriginSafe(origin string) error {
-	u, err := url.Parse(origin)
-	if err == nil && u.Host != "" {
-		if u.Scheme == "https" {
-			return nil
-		}
-		if u.Scheme == "http" && isLoopbackHost(u.Hostname()) {
-			return nil
-		}
+	if originSafe(origin) {
+		return nil
 	}
 	return errors.New("my_engine_status: refusing to send the status token: SCALPMCP_ENGINE_URL must be an https:// origin")
+}
+
+// originSafe is the rule for every service origin, and for a URL under one:
+// https, or http to this machine.
+func originSafe(origin string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return u.Scheme == "https" || (u.Scheme == "http" && isLoopbackHost(u.Hostname()))
+}
+
+// feedOriginSafe says whether a data tool may call target, the URL it built.
+// A paid call sends a signed payment to that origin and pays whoever its 402
+// names, so cleartext to another machine is refused before any request. The
+// error names the origin only: the rest of the URL is the caller's arguments.
+func feedOriginSafe(target string) error {
+	if originSafe(target) {
+		return nil
+	}
+	origin := "the configured origin"
+	if u, err := url.Parse(target); err == nil && u.Host != "" {
+		origin = u.Scheme + "://" + u.Host
+	}
+	return fmt.Errorf("refusing to call %s: a service origin must be https:// (http is allowed only for localhost). "+
+		"Check the SCALPMCP_*_URL override for this tool in the server's environment. Nothing was requested or charged", origin)
 }
 
 func isLoopbackHost(host string) bool {

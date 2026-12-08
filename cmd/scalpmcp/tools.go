@@ -269,6 +269,10 @@ func (ts *toolset) dispatch(ctx context.Context, name string, rawArgs json.RawMe
 	if err != nil {
 		return "", nil, err
 	}
+	// The preview shares the origin, so this covers the fallback below too.
+	if err := feedOriginSafe(target); err != nil {
+		return "", nil, err
+	}
 
 	resp, err := ts.client.FetchResponse(ctx, target)
 	rec.status = resp.Status

@@ -143,6 +143,8 @@ Tell the user plainly:
   Setting either to 0 turns spending off even with a key set. A negative or
   unreadable value turns spending off too and logs a warning; `$2` and `2 USD`
   are read as 2.00.
+- Optional: `SCALPMCP_ALLOWED_PAYEES` pins the addresses a payment may be signed
+  to (comma-separated); any other payee is refused. Unset, nothing changes.
 - Never paste the key into a chat, a committed file, or a shell command — a
   command line is readable by other processes. Put it in the MCP client's `env`
   block only.

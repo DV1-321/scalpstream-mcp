@@ -29,6 +29,14 @@ registry as `io.github.DV1-321/scalpstream-mcp` and as the
   A reply that is not JSON comes back in `data_text` between markers that say
   it is untrusted text from the seller, cut at 64 KiB with a note, where it
   used to be copied whole, up to 1 MiB.
+- New optional `SCALPMCP_ALLOWED_PAYEES`: a comma-separated list of addresses.
+  Set, a payment is signed only to one of them and any other payee in a 402 is
+  refused unsigned. Unset, nothing changes. An entry that is not an address is
+  ignored with a warning and the pin stays on.
+- `SCALPMCP_FUEL_URL`, `_AIR_URL`, `_BORDER_URL`, `_RECALL_URL` and `_BASIS_URL`
+  must be https, or http on this machine, as `_ENGINE_URL` already had to be.
+  A tool refuses to call any other origin, before any request, and the server
+  warns at start. An http override to another machine stops working.
 
 ### Changed
 

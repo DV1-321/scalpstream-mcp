@@ -301,26 +301,28 @@ func TestServerDiscoverIsMethodNotFoundSoClientsFallBack(t *testing.T) {
 // binary — not only a test toolset — can be pointed at a stub. The recalls
 // service shipped in 0.1.8 without one.
 func TestEveryServiceOriginHasAnEnvOverride(t *testing.T) {
-	t.Setenv("SCALPMCP_FUEL_URL", "http://fuel.test")
-	t.Setenv("SCALPMCP_AIR_URL", "http://air.test/")
-	t.Setenv("SCALPMCP_BORDER_URL", "http://border.test")
-	t.Setenv("SCALPMCP_RECALL_URL", "http://recall.test/")
-	t.Setenv("SCALPMCP_BASIS_URL", "http://basis.test/")
-	t.Setenv("SCALPMCP_ENGINE_URL", "http://engine.test/")
+	// https: a tool refuses an http origin on another machine (origin_test.go).
+	t.Setenv("SCALPMCP_FUEL_URL", "https://fuel.test")
+	t.Setenv("SCALPMCP_AIR_URL", "https://air.test/")
+	t.Setenv("SCALPMCP_BORDER_URL", "https://border.test")
+	t.Setenv("SCALPMCP_RECALL_URL", "https://recall.test/")
+	t.Setenv("SCALPMCP_BASIS_URL", "https://basis.test/")
+	t.Setenv("SCALPMCP_ENGINE_URL", "https://engine.test/")
+	captureLog(t) // the engine override is outside scalpstream.com and says so
 	got := endpointsFromEnv()
-	want := endpoints{Fuel: "http://fuel.test", Air: "http://air.test", Border: "http://border.test", Recall: "http://recall.test", Basis: "http://basis.test", Engine: "http://engine.test"}
+	want := endpoints{Fuel: "https://fuel.test", Air: "https://air.test", Border: "https://border.test", Recall: "https://recall.test", Basis: "https://basis.test", Engine: "https://engine.test"}
 	if got != want {
 		t.Errorf("endpointsFromEnv() = %+v, want %+v", got, want)
 	}
 	// And the override is what the recalls tool actually buys from.
 	ts := newToolset(&client.Client{}, got)
 	u, err := ts.byName["product_recalls"].BuildURL(map[string]any{"product": "widget"})
-	if err != nil || !strings.HasPrefix(u, "http://recall.test/recalls?") {
+	if err != nil || !strings.HasPrefix(u, "https://recall.test/recalls?") {
 		t.Errorf("product_recalls URL = %q (err %v), want it under the override", u, err)
 	}
 	// And the basis tool buys from its override.
 	u, err = ts.byName["wash_sale_check"].BuildURL(map[string]any{"trades": "fid,taxable,2026-08-01,PLTR,buy,100,10"})
-	if err != nil || !strings.HasPrefix(u, "http://basis.test/basis?") {
+	if err != nil || !strings.HasPrefix(u, "https://basis.test/basis?") {
 		t.Errorf("wash_sale_check URL = %q (err %v), want it under the override", u, err)
 	}
 	// With nothing set, the defaults stand.

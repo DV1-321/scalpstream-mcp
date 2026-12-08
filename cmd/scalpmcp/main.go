@@ -32,10 +32,16 @@
 //	                       0 in either one turns spending off, key or no key.
 //	                       A negative or unreadable value turns spending off
 //	                       too, with a warning; "$2" and "2 USD" are read.
+//	SCALPMCP_ALLOWED_PAYEES
+//	                       Optional payee pin: addresses, comma-separated. Set,
+//	                       a payment is signed only to one of them and any
+//	                       other payee is refused. Unset = no pin.
 //	SCALPMCP_FUEL_URL, _AIR_URL, _BORDER_URL, _RECALL_URL, _BASIS_URL, _ENGINE_URL
 //	                       Override service origins (testing). One per
 //	                       service; a service with no override cannot be
 //	                       pointed at a stub, so every tool's origin has one.
+//	                       Each must be https, or http on this machine; a
+//	                       tool refuses to call any other origin.
 //	SCALPSTREAM_STATUS_TOKEN
 //	                       A managed-trading subscriber's status token (from
 //	                       their enrolment page), for my_engine_status. Not a
@@ -104,6 +110,14 @@ func main() {
 		Budget:         usdEnv("SCALPMCP_BUDGET_USD", client.DefaultBudget),
 		UserAgent:      userAgent(),
 	}
+	payees, warn := parsePayees(os.Getenv(allowedPayeesEnv))
+	if warn != "" {
+		log.Print(warn)
+	}
+	if payees != nil {
+		client.AllowedPayees = payees
+		log.Printf("payee pin: paid calls are signed only to %d address(es) from %s; any other payee is refused", len(payees), allowedPayeesEnv)
+	}
 
 	if key := strings.TrimSpace(os.Getenv("EVM_BASE_PRIVATE_KEY")); key != "" {
 		signer, err := pay.NewSigner(key)
@@ -159,7 +173,59 @@ func endpointsFromEnv() endpoints {
 		e.Engine = strings.TrimRight(v, "/")
 		warnEngineOverride(e.Engine)
 	}
+	// A data-feed override must be https, or this machine, as the engine's
+	// must: a paid call sends a signed payment there and trusts the payee it
+	// names. The refusal is at call time (feedOriginSafe), so one bad override
+	// costs its own tool only; this says so at start.
+	for _, o := range []struct{ name, origin string }{
+		{"SCALPMCP_FUEL_URL", e.Fuel}, {"SCALPMCP_AIR_URL", e.Air}, {"SCALPMCP_BORDER_URL", e.Border},
+		{"SCALPMCP_RECALL_URL", e.Recall}, {"SCALPMCP_BASIS_URL", e.Basis},
+	} {
+		if !originSafe(o.origin) {
+			log.Printf("WARNING: %s is not an https:// origin (http is allowed only for localhost), so its tool will refuse to call it", o.name)
+		}
+	}
 	return e
+}
+
+// allowedPayeesEnv optionally pins the addresses a paid call may be signed to.
+const allowedPayeesEnv = "SCALPMCP_ALLOWED_PAYEES"
+
+// parsePayees reads the payee pin: addresses (0x and 40 hex digits) separated
+// by commas or spaces. Blank is nil, no pin. Anything else is a pin, and an
+// entry that is not an address is left out with a warning, so a mistyped pin
+// allows less, never more: if nothing readable is left the list is empty and
+// not nil, which refuses every payee.
+func parsePayees(raw string) ([]string, string) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, ""
+	}
+	out, bad := []string{}, 0
+	for _, f := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r' }) {
+		if isEVMAddress(f) {
+			out = append(out, f)
+		} else {
+			bad++
+		}
+	}
+	if bad == 0 {
+		return out, ""
+	}
+	return out, fmt.Sprintf("WARNING: %s: %d of its entries are not addresses (0x and 40 hex digits) and are ignored. "+
+		"The pin stays on with the %d that are, so a payee that was mistyped is refused.", allowedPayeesEnv, bad, len(out))
+}
+
+func isEVMAddress(s string) bool {
+	if len(s) != 42 || (s[:2] != "0x" && s[:2] != "0X") {
+		return false
+	}
+	for i := 2; i < len(s); i++ {
+		c := s[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // usdEnv reads a dollar limit from the environment (see resolveLimit).
