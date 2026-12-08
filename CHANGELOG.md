@@ -6,6 +6,15 @@ registry as `io.github.DV1-321/scalpstream-mcp` and as the
 
 ## Unreleased
 
+### Security
+
+- The five data tools are no longer listed as read-only. Each can sign a USDC
+  payment when a key is set, and `readOnlyHint: true` let a host that
+  auto-approves read-only tools spend without asking. They now declare
+  `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`,
+  `openWorldHint: true`. `payment_status` and `my_engine_status` never spend and
+  stay read-only. A host may start asking before each paid call.
+
 ### Changed
 
 - `product_recalls` says what `complete` means for a vehicle. A vehicle is
@@ -23,7 +32,8 @@ registry as `io.github.DV1-321/scalpstream-mcp` and as the
   any account for 31 days or more, or everything there is; the 61 days around
   the date are not enough.
 
-No tool, parameter or behaviour of this server changed; these are descriptions.
+The entries under Changed are descriptions: they change no tool, parameter or
+behaviour of this server.
 
 ## 0.1.14
 

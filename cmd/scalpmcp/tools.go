@@ -42,6 +42,11 @@ type tool struct {
 	Direct func(ctx context.Context, args map[string]any) (map[string]any, int, error)
 }
 
+// canPay reports whether a call of this tool can reach the paying client
+// (dispatch hands its BuildURL result to client.FetchResponse). A local tool
+// and a direct one never do.
+func (t tool) canPay() bool { return !t.Local && t.Direct == nil && t.BuildURL != nil }
+
 type toolset struct {
 	client *client.Client
 	tools  []tool
@@ -109,13 +114,14 @@ func (ts *toolset) list() []map[string]any {
 			"description": t.Description,
 			"inputSchema": t.Schema,
 			// Behavioural hints, so a host can decide whether a call needs
-			// confirmation without parsing the description. Everything here
-			// reads remote data and changes nothing: no tool has a destructive
-			// or state-mutating form, and saying so is what lets an agent reach
-			// for these without a prompt in front of every call.
+			// confirmation without parsing the description. No tool has a
+			// destructive form. A tool that can pay is NOT read-only: with a
+			// key set it signs a USDC payment from the user's wallet, and a
+			// host that auto-approves read-only tools would spend without
+			// asking. Only the tools that can never spend say read-only.
 			"annotations": map[string]any{
 				"title":           t.Title,
-				"readOnlyHint":    true,
+				"readOnlyHint":    !t.canPay(),
 				"destructiveHint": false,
 				// Not idempotent for paid tools: the DATA is stable for a given
 				// query, but each call settles its own payment, so repeating one

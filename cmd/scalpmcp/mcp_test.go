@@ -408,10 +408,11 @@ func TestToolsDeclareAnnotationsAndOutputSchema(t *testing.T) {
 			t.Errorf("%s has no annotations", name)
 			continue
 		}
-		// Nothing here mutates seller state, and saying so is what lets a host
-		// call these without confirming every time.
-		if ann["readOnlyHint"] != true {
-			t.Errorf("%s readOnlyHint = %v, want true", name, ann["readOnlyHint"])
+		// Only the two tools that can never spend are read-only; a tool that
+		// can sign a payment is not (annotations_test.go proves which do).
+		wantReadOnly := name == "payment_status" || name == "my_engine_status"
+		if ann["readOnlyHint"] != wantReadOnly {
+			t.Errorf("%s readOnlyHint = %v, want %v", name, ann["readOnlyHint"], wantReadOnly)
 		}
 		if ann["destructiveHint"] != false {
 			t.Errorf("%s destructiveHint = %v, want false", name, ann["destructiveHint"])
