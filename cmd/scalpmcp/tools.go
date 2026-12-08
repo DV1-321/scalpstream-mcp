@@ -632,6 +632,22 @@ func tradesName(trades, symbol string) bool {
 	return false
 }
 
+// tradeRows counts the rows of a trades argument: the elements of a JSON array,
+// or the non-blank rows separated by ';' or a line break.
+func tradeRows(trades string) int {
+	var list []json.RawMessage
+	if json.Unmarshal([]byte(trades), &list) == nil {
+		return len(list)
+	}
+	n := 0
+	for _, row := range strings.FieldsFunc(trades, func(r rune) bool { return r == ';' || r == '\n' }) {
+		if strings.TrimSpace(row) != "" {
+			n++
+		}
+	}
+	return n
+}
+
 func numProp(desc string) map[string]any {
 	return map[string]any{"type": "number", "description": desc}
 }
@@ -901,9 +917,11 @@ func buildTools(e endpoints) []tool {
 				"trades": strProp("The user's trades, one per row: account,account_type,date,symbol,kind,quantity,price[,fees], " +
 					"rows separated by ';' (account_type: taxable, trad_ira, roth_ira, spouse_taxable, spouse_ira; kind: buy, " +
 					"sell, reinvest, stock_plan_acquire; dates YYYY-MM-DD). A JSON array of objects with those field names " +
-					"also works. At most 500 rows; send every trade of the ticker, in every account, back to a day by which " +
-					"none of it had been held in any account for 31 days or more, or everything there is; the whole year for " +
-					"yearly totals."),
+					"also works. One call takes about 180 rows in the ';' form and far fewer as a JSON array, so prefer rows: " +
+					"the request must fit the service's 16 KiB payment header, and a longer list is refused before anything " +
+					"is requested or charged, with the number of rows that fits. Send every trade of the ticker, in every " +
+					"account, back to a day by which none of it had been held in any account for 31 days or more, or " +
+					"everything there is; the whole year for yearly totals."),
 				"check":        enumProp("The pre-trade question. Omit for the ledger alone.", "buy", "sell"),
 				"symbol":       strProp("The ticker the question is about, as it appears in trades. Required with check."),
 				"on":           strProp("The date of the proposed trade, YYYY-MM-DD. Default: today."),
@@ -986,7 +1004,26 @@ func buildTools(e endpoints) []tool {
 					}
 					q.Set("year", strconv.Itoa(int(y)))
 				}
-				return e.Basis + "/basis?" + q.Encode(), nil
+				target := e.Basis + "/basis?" + q.Encode()
+				// The payment for a call carries the whole request URL in one
+				// header, and the seller refuses that header over 16 KiB. A
+				// longer list used to be quoted, presented, refused, and its
+				// price held against the session budget. Refused here instead,
+				// before any request, with the number of rows that fits.
+				if n := client.PaymentHeaderBytes(target); n > client.MaxPaymentHeaderBytes {
+					rows := tradeRows(trades)
+					q.Set("trades", "")
+					rest := client.PaymentHeaderBytes(e.Basis + "/basis?" + q.Encode())
+					fit := 0
+					if rest < client.MaxPaymentHeaderBytes {
+						fit = rows * (client.MaxPaymentHeaderBytes - rest) / (n - rest)
+					}
+					return "", fmt.Errorf("trades is %d rows, too long for one paid call: the payment carries the whole request in one header and "+
+						"the service refuses that header over %d bytes. About %d rows of this size fit, so send at most that many "+
+						"(one ticker's trades for the period that matters). Nothing was requested or charged.",
+						rows, client.MaxPaymentHeaderBytes, fit)
+				}
+				return target, nil
 			},
 		},
 		{

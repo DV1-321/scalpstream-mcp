@@ -75,6 +75,78 @@ const maxBody = 1 << 20
 // MaxBodyBytes is the largest resource body a fetch returns whole.
 const MaxBodyBytes = maxBody
 
+// MaxPaymentHeaderBytes is the longest PAYMENT-SIGNATURE header line (name,
+// separator and value) this client sends. The sellers refuse a payment header
+// over 16 KiB, and the header carries the whole request URL, so a long enough
+// query could be quoted and never paid: the payment was presented, refused,
+// and its amount held against the session budget as unconfirmed. A request
+// whose header would be longer is refused here, before anything is signed or
+// reserved.
+const MaxPaymentHeaderBytes = 16 << 10
+
+// ErrRequestTooLarge is returned, unsigned and with nothing reserved, when the
+// payment header for a request would be longer than MaxPaymentHeaderBytes.
+type ErrRequestTooLarge struct {
+	HeaderBytes int
+}
+
+// The URL is left out: it is what is too long.
+func (e *ErrRequestTooLarge) Error() string {
+	return fmt.Sprintf("x402client: the request is too long to pay for: its payment header would be %d bytes and the seller refuses one over %d. "+
+		"The header carries the whole request URL, so shorten the arguments. Nothing was signed or charged.", e.HeaderBytes, MaxPaymentHeaderBytes)
+}
+
+// paymentHeader is the PAYMENT-SIGNATURE value for one payment: base64 of the
+// x402 v2 envelope. The one place the envelope is built, so the size check and
+// the request cannot disagree about it.
+func paymentHeader(opt x402.StdAccept, payload pay.ExactPayload, url string) (string, error) {
+	raw, err := json.Marshal(map[string]any{
+		"x402Version": 2,
+		"accepted":    opt,
+		"payload":     payload,
+		"resource":    url,
+	})
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(raw), nil
+}
+
+// paymentHeaderLen is the length of the header line paymentHeader would make
+// for opt and url, worked out without signing. Every field of a signed payload
+// has a fixed width (the two times are ten digits until the year 2286), so a
+// placeholder of the same widths gives the exact length.
+func paymentHeaderLen(opt x402.StdAccept, from, url string) int {
+	placeholder := pay.ExactPayload{
+		Signature: "0x" + strings.Repeat("0", 130),
+		Authorization: pay.Authorization{
+			From: from, To: opt.PayTo, Value: opt.Amount,
+			ValidAfter: "0000000000", ValidBefore: "0000000000",
+			Nonce: "0x" + strings.Repeat("0", 64),
+		},
+	}
+	v, err := paymentHeader(opt, placeholder, url)
+	if err != nil {
+		return MaxPaymentHeaderBytes + 1
+	}
+	return len(x402.HeaderPaymentSignature) + len(": ") + len(v)
+}
+
+// PaymentHeaderBytes estimates, before any request, the payment header line a
+// paid call for url would carry, so a caller can refuse an oversized request
+// with advice of its own. It assumes an ordinary USDC option plus an allowance
+// for fields a seller may add; the exact check, against the option actually
+// offered, is made in FetchResponse.
+func PaymentHeaderBytes(url string) int {
+	const addr = "0x0000000000000000000000000000000000000000"
+	typical := x402.StdAccept{
+		Scheme: "exact", Network: pay.NetworkArbitrum, Amount: "10000", Asset: addr, PayTo: addr,
+		MaxTimeoutSeconds: 300, Extra: map[string]any{"name": "USD Coin", "version": "2"},
+	}
+	const allowance = 344 // base64 of 256 more bytes of option
+	return paymentHeaderLen(typical, addr, url) + allowance
+}
+
 // Client fetches x402-gated resources, paying when it can.
 type Client struct {
 	// HTTP is the transport. Nil uses a client with a generous timeout, because
@@ -320,6 +392,11 @@ func (c *Client) FetchResponse(ctx context.Context, url string) (Response, error
 	if !ok {
 		return refused, fmt.Errorf("x402client: %s: unparseable amount %q", url, opt.Amount)
 	}
+	// A request whose payment header the seller would refuse is not signed and
+	// reserves nothing: presenting it could only end as an unconfirmed hold.
+	if n := paymentHeaderLen(opt, c.Signer.Address(), url); n > MaxPaymentHeaderBytes {
+		return refused, &ErrRequestTooLarge{HeaderBytes: n}
+	}
 	// Both limits are checked BEFORE signing, so a refusal costs nothing.
 	if amount.Cmp(c.maxPrice()) > 0 {
 		return refused, &ErrPaymentRequired{Resource: url, Quote: quote,
@@ -353,13 +430,7 @@ func (c *Client) FetchResponse(ctx context.Context, url string) (Response, error
 		return refused, fmt.Errorf("x402client: %s: authorize: %w", url, err)
 	}
 
-	envelope := map[string]any{
-		"x402Version": 2,
-		"accepted":    opt,
-		"payload":     exact,
-		"resource":    url,
-	}
-	raw, err := json.Marshal(envelope)
+	header, err := paymentHeader(opt, exact, url)
 	if err != nil {
 		return refused, fmt.Errorf("x402client: encode payment: %w", err)
 	}
@@ -368,7 +439,7 @@ func (c *Client) FetchResponse(ctx context.Context, url string) (Response, error
 	if err := ctx.Err(); err != nil {
 		return refused, fmt.Errorf("x402client: %s: cancelled before the paid request was sent: %w", url, err)
 	}
-	paidResp, err := c.do(ctx, url, base64.StdEncoding.EncodeToString(raw))
+	paidResp, err := c.do(ctx, url, header)
 	if err != nil {
 		if !paidResp.presented && neverSent(err) {
 			// The request never reached a socket: no attempt got a connection

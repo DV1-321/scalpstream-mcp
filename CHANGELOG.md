@@ -14,6 +14,14 @@ registry as `io.github.DV1-321/scalpstream-mcp` and as the
   `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`,
   `openWorldHint: true`. `payment_status` and `my_engine_status` never spend and
   stay read-only. A host may start asking before each paid call.
+- A request too long to pay for is refused before anything is signed. The
+  payment header carries the whole request URL and the services refuse one over
+  16 KiB, so `wash_sale_check` could not be paid above roughly 200 rows though
+  its schema said 500; each attempt was presented, refused, and left its price
+  held against the session budget. The tool now refuses such a list before any
+  request and states how many rows fit, the client refuses any request whose
+  header would be over the limit without signing or reserving, and the `trades`
+  description states the limit that holds.
 
 ### Changed
 

@@ -27,6 +27,8 @@ type stubSeller struct {
 	*httptest.Server
 	payments  atomic.Int32
 	lastNonce atomic.Value
+	// maxHeader is the longest PAYMENT-SIGNATURE header line presented.
+	maxHeader atomic.Int64
 }
 
 func newStubSeller(t *testing.T, body, previewBody []byte, free bool) *stubSeller {
@@ -49,6 +51,9 @@ func newStubSeller(t *testing.T, body, previewBody []byte, free bool) *stubSelle
 		}
 		if sig != "" {
 			s.payments.Add(1)
+			if n := int64(len("PAYMENT-SIGNATURE: ") + len(sig)); n > s.maxHeader.Load() {
+				s.maxHeader.Store(n)
+			}
 			raw, _ := base64.StdEncoding.DecodeString(sig)
 			var env struct {
 				Payload struct {
