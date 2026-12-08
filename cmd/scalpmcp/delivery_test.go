@@ -194,8 +194,9 @@ func TestPaidReplyThatIsNotJSONSaysThePaymentSettled(t *testing.T) {
 	result, logLine := callBorder(t, ts)
 	env := assertPaidNotDelivered(t, ts, seller, result, logLine, "not JSON")
 	// The reply is whole and it is text: it was paid for, so it is handed over.
-	if env["data_text"] != `<html>oops</html>` {
-		t.Errorf("data_text = %v, want the seller's reply verbatim", env["data_text"])
+	// It is the seller's text, so it is marked as such (untrusted_text_test.go).
+	if env["data_text"] != dataTextOpen+`<html>oops</html>`+dataTextClose {
+		t.Errorf("data_text = %v, want the seller's reply, whole, between the untrusted-text markers", env["data_text"])
 	}
 }
 
@@ -251,7 +252,7 @@ func TestUndeliverableFreeRepliesAreResultsThatSayNothingWasCharged(t *testing.T
 		wantWhy  string
 		wantText any
 	}{
-		"not JSON": {[]byte("service temporarily unavailable"), "not JSON", "service temporarily unavailable"},
+		"not JSON": {[]byte("service temporarily unavailable"), "not JSON", dataTextOpen + "service temporarily unavailable" + dataTextClose},
 		"oversize": {oversize, "1048576-byte limit", nil},
 		"binary":   {[]byte{0xff, 0xfe, 0x00, 0x01}, "binary", nil},
 	} {

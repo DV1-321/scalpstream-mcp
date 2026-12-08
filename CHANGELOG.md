@@ -22,6 +22,13 @@ registry as `io.github.DV1-321/scalpstream-mcp` and as the
   request and states how many rows fit, the client refuses any request whose
   header would be over the limit without signing or reserving, and the `trades`
   description states the limit that holds.
+- Text from a seller is cleaned before it reaches the model. A network id must
+  be exactly `eip155:<digits>`; one with anything after the number was read as
+  that chain, paid, and passed on. The quote's fields (`price`, and the payment
+  reference) lose control and formatting characters and are cut at 200 bytes.
+  A reply that is not JSON comes back in `data_text` between markers that say
+  it is untrusted text from the seller, cut at 64 KiB with a note, where it
+  used to be copied whole, up to 1 MiB.
 
 ### Changed
 

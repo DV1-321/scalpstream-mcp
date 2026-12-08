@@ -32,10 +32,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/DV1-321/scalpstream-mcp/pay"
 	"github.com/DV1-321/scalpstream-mcp/x402"
@@ -368,7 +371,7 @@ func (c *Client) FetchResponse(ctx context.Context, url string) (Response, error
 		// see the price and the asset that was refused.
 		err := &ErrPaymentRequired{Resource: url, Reason: "no option this client will pay: it pays Circle USDC on Base, Arbitrum or Polygon only, and an option naming another asset, chain or token domain is refused unsigned"}
 		for _, a := range ch.Accepts {
-			if a.Scheme == "exact" && strings.HasPrefix(a.Network, "eip155:") {
+			if _, evm := evmChainID(a.Network); a.Scheme == "exact" && evm {
 				err.Quote = quoteOf(a)
 				break
 			}
@@ -390,17 +393,18 @@ func (c *Client) FetchResponse(ctx context.Context, url string) (Response, error
 
 	amount, ok := new(big.Int).SetString(opt.Amount, 10)
 	if !ok {
-		return refused, fmt.Errorf("x402client: %s: unparseable amount %q", url, opt.Amount)
-	}
-	// A request whose payment header the seller would refuse is not signed and
-	// reserves nothing: presenting it could only end as an unconfirmed hold.
-	if n := paymentHeaderLen(opt, c.Signer.Address(), url); n > MaxPaymentHeaderBytes {
-		return refused, &ErrRequestTooLarge{HeaderBytes: n}
+		return refused, fmt.Errorf("x402client: %s: unparseable amount %q", url, quote.AmountAtomic)
 	}
 	// Both limits are checked BEFORE signing, so a refusal costs nothing.
 	if amount.Cmp(c.maxPrice()) > 0 {
 		return refused, &ErrPaymentRequired{Resource: url, Quote: quote,
-			Reason: fmt.Sprintf("quoted %s exceeds the per-call cap of %s atomic units", opt.Amount, c.maxPrice())}
+			Reason: fmt.Sprintf("quoted %s exceeds the per-call cap of %s atomic units", quote.AmountAtomic, c.maxPrice())}
+	}
+	// A request whose payment header the seller would refuse is not signed and
+	// reserves nothing: presenting it could only end as an unconfirmed hold.
+	// After the cap, so an absurd amount is reported as over the cap.
+	if n := paymentHeaderLen(opt, c.Signer.Address(), url); n > MaxPaymentHeaderBytes {
+		return refused, &ErrRequestTooLarge{HeaderBytes: n}
 	}
 	// RESERVE the spend against the budget, rather than checking and releasing
 	// the lock. Check-then-add left a window in which two concurrent calls could
@@ -724,11 +728,13 @@ func findEVMOption(ch x402.StdChallenge, prefer int64) (x402.StdAccept, int64, b
 	var fallback x402.StdAccept
 	var fallbackChain int64
 	for _, a := range ch.Accepts {
-		if a.Scheme != "exact" || !strings.HasPrefix(a.Network, "eip155:") {
+		if a.Scheme != "exact" {
 			continue
 		}
-		var chainID int64
-		if _, err := fmt.Sscanf(a.Network, "eip155:%d", &chainID); err != nil {
+		// The whole string, not a prefix: Sscanf read "eip155:8453 <anything>"
+		// as Base, and the rest went on to the model as the quoted network.
+		chainID, ok := evmChainID(a.Network)
+		if !ok {
 			continue
 		}
 		// ONLY CIRCLE'S USDC ON A CHAIN THIS CLIENT KNOWS (2026-11-04 review,
@@ -793,13 +799,67 @@ func extraAgrees(extra map[string]any, d pay.TokenDomain) bool {
 	return true
 }
 
+// evmChainID reads a CAIP-2 EVM network id, which is exactly "eip155:" and a
+// decimal chain id with no sign, leading zero, space or trailing text.
+func evmChainID(network string) (int64, bool) {
+	digits, ok := strings.CutPrefix(network, "eip155:")
+	if !ok || digits == "" || len(digits) > 18 || digits[0] == '0' {
+		return 0, false
+	}
+	for i := 0; i < len(digits); i++ {
+		if digits[i] < '0' || digits[i] > '9' {
+			return 0, false
+		}
+	}
+	id, err := strconv.ParseInt(digits, 10, 64)
+	return id, err == nil
+}
+
+// maxQuoteField bounds each text field of a Quote. The longest honest value is
+// a 42-character address.
+const maxQuoteField = 200
+
+// quoteOf is the seller's terms as a caller may show them. Every field is the
+// seller's own text and ends up in front of a model (as `price`, in a refusal's
+// reason, in a payment reference), so each is cleaned and bounded here, the one
+// place a Quote is made: see sellerText.
 func quoteOf(a x402.StdAccept) Quote {
-	q := Quote{Network: a.Network, Asset: a.Asset, AmountAtomic: a.Amount, PayTo: a.PayTo}
+	q := Quote{
+		Network:      sellerText(a.Network, maxQuoteField),
+		Asset:        sellerText(a.Asset, maxQuoteField),
+		AmountAtomic: sellerText(a.Amount, maxQuoteField),
+		PayTo:        sellerText(a.PayTo, maxQuoteField),
+	}
 	// USDC is 6 decimals; render a human amount so a caller can show a price.
-	if amt, ok := new(big.Rat).SetString(a.Amount); ok {
-		q.AmountUSD = new(big.Rat).Quo(amt, big.NewRat(1_000_000, 1)).FloatString(4)
+	// Only for a plain whole number of a sane length: big.Rat also reads
+	// "1e999999", which rendered as a megabyte of digits.
+	if amt, ok := new(big.Int).SetString(a.Amount, 10); ok && len(a.Amount) <= 40 {
+		q.AmountUSD = new(big.Rat).SetFrac(amt, big.NewInt(1_000_000)).FloatString(4)
 	}
 	return q
+}
+
+// sellerText makes a string from a seller's 402 safe to pass on: control and
+// formatting characters (line breaks, escapes, bidirectional overrides,
+// zero-width characters) and invalid UTF-8 are dropped, and the result is cut
+// at limit bytes, on a character boundary, with an ellipsis.
+func sellerText(s string, limit int) string {
+	var b strings.Builder
+	cut := false
+	for _, r := range s {
+		if r == utf8.RuneError || unicode.Is(unicode.C, r) {
+			continue
+		}
+		if b.Len()+utf8.RuneLen(r) > limit {
+			cut = true
+			break
+		}
+		b.WriteRune(r)
+	}
+	if cut {
+		b.WriteString("…")
+	}
+	return b.String()
 }
 
 func snippet(b []byte, n int) string {
