@@ -6,6 +6,18 @@ registry as `io.github.DV1-321/scalpstream-mcp` and as the
 
 ## Unreleased
 
+### Security
+
+- Built with Go 1.26.12. 0.1.14 was built with Go 1.26.11, whose `net/http` carries
+  GO-2026-7049, GO-2026-7051 and GO-2026-7052, reachable from every outbound HTTP
+  call this server makes. Go 1.26.12 also fixes GO-2026-7037 and GO-2026-7039,
+  which this server does not call.
+- `golang.org/x/crypto` 0.62.0. Versions up to 0.58.0 carry GO-2026-5932, in the
+  `openpgp` packages, which this server never imported.
+- The `Dockerfile` for registries that build from source ends on distroless
+  Debian 13. The Debian 12 images are no longer updated. The published image is
+  not built from this file.
+
 ### Changed
 
 - `product_recalls` says what `complete` means for a vehicle. A vehicle is

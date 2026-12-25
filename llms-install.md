@@ -32,8 +32,8 @@ MCP over stdin/stdout, so `-i` is required:
 docker run --rm -i ghcr.io/dv1-321/scalpstream-mcp:latest
 ```
 
-**Otherwise Go.** Requires Go 1.26.9 or newer (`go version`). On an older
-toolchain the build downloads 1.26.9 automatically unless `GOTOOLCHAIN=local` is
+**Otherwise Go.** Requires Go 1.26.12 or newer (`go version`). On an older
+toolchain the build downloads 1.26.12 automatically unless `GOTOOLCHAIN=local` is
 set — if it is, the build fails until Go is upgraded.
 
 ```bash

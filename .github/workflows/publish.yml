@@ -113,8 +113,8 @@ jobs:
       # on the release page.
       - name: Install mcp-publisher
         env:
-          MCP_PUBLISHER_VERSION: v1.8.1
-          MCP_PUBLISHER_SHA256: a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc
+          MCP_PUBLISHER_VERSION: v1.8.37
+          MCP_PUBLISHER_SHA256: b02fb3df0a3ae35a1ebcf66cf64f367890360ac7a143c8a2a597f541586be4e4
         run: |
           set -euo pipefail
           curl -sSLf --retry 3 -o mcp-publisher.tar.gz \

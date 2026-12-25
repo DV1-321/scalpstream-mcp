@@ -26,7 +26,7 @@
 
 # Pinned by digest, not tag: a tag is mutable, so `golang:1.26-alpine` alone
 # means a rebuild months from now silently compiles against something else.
-FROM golang:1.26-alpine@sha256:30b1e546a9c7fa3b747c2bdba3a0c7bdf3a02ebb4c5b8405d2f948d7e8aac4ec AS build
+FROM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
 
 WORKDIR /src
 
@@ -70,7 +70,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 # but they are different images, and a digest changing here says nothing about
 # ghcr.io/dv1-321/scalpstream-mcp. Check that one with `crane config`, not by
 # reading this line.
-FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 COPY --from=build /out/scalpmcp /scalpmcp
 
